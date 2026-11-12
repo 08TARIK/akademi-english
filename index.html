@@ -7764,7 +7764,7 @@ speak=function(text,rate=1){
     _ttsKeep.push(u); if(_ttsKeep.length>4) _ttsKeep.shift();
     synth.speak(u);
   };
-  setTimeout(next,120);
+  next();   // Safari: ilk speak() kullanıcı tıklamasıyla aynı anda (senkron) çağrılmalı
 };
 (function(){ const sc=speechSynthesis&&speechSynthesis.cancel&&speechSynthesis.cancel.bind(speechSynthesis);
   if(sc) speechSynthesis.cancel=function(){ _ttsId++; _ttsQ=[]; return sc(); }; })();
