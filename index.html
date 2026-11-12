@@ -7227,6 +7227,13 @@ ROADMAP.push(
   f:"Telefonda 10 dakika + masaüstünde 50 dakika. Süreklilik için teknik ön koşul.",
   z:"Yüksek",e:"Orta",m:"Hayır",u:"Yüksek",p:"P2",done:false},
 ]});
+ROADMAP.push(
+{ph:"Yapılacaklar — İçerik",
+ note:"Sahibi tarafından eklenecek içerik işleri.",items:[
+ {n:"İngilizce kaynak yükleme",d:"Akademiye İngilizce kaynaklar (kitap, makale, metin, ses) yüklenecek; Kitap Kütüphanesi üzerinden Reading, Listening, Writing, Grammar ve Word Library modüllerine dağıtılacak.",
+  f:"Gerçek içerikle akademi kişiselleşir; hazır metin sayısı sınırlı olmaktan çıkar.",
+  z:"Düşük",e:"Çok yüksek",m:"Evet",u:"Çok yüksek",p:"P0",done:false},
+]});
 
 /* --- 5 eksenli yeni roadmap görünümü --- */
 RENDERERS.roadmap=function(){
@@ -7723,18 +7730,44 @@ pickVoice=function(){
   const vs=speechSynthesis.getVoices(); const want=accentLang();
   VOICE = vs.find(v=>v.lang===want && /Google|Natural|Premium|Enhanced|Daniel|Samantha|Serena/.test(v.name))
        || vs.find(v=>v.lang===want)
-       || vs.find(v=>v.lang && v.lang.indexOf(want.slice(0,2))===0)
-       || vs[0];
+       || vs.find(v=>v.lang && v.lang.replace("_","-").indexOf(want.slice(0,2))===0)
+       || vs.find(v=>/^en/i.test(v.lang||""))
+       || vs[0] || null;
 };
 if('speechSynthesis' in window){ speechSynthesis.onvoiceschanged=pickVoice; pickVoice(); }
+/* Güvenilir TTS: metni cümle parçalarına böler (Chrome ~15 sn sonra uzun metni keser),
+   cancel() sonrası kısa gecikme bırakır, utterance referansını tutar (GC bug),
+   ses listesi geç yüklenirse yeniden dener. */
+let _ttsQ=[], _ttsKeep=[], _ttsId=0;
+function _ttsChunks(text){
+  const s=String(text||"").replace(/\s+/g," ").trim(); if(!s) return [];
+  const parts=s.match(/[^.!?;:]+[.!?;:]*\s*/g)||[s], out=[]; let cur="";
+  parts.forEach(p=>{ if((cur+p).length>180 && cur){ out.push(cur.trim()); cur=p; } else cur+=p; });
+  if(cur.trim()) out.push(cur.trim());
+  return out;
+}
 speak=function(text,rate=1){
-  if(!('speechSynthesis' in window))return;
-  speechSynthesis.cancel();
-  const u=new SpeechSynthesisUtterance(text);
-  if(VOICE) u.voice=VOICE;
-  u.rate=rate; u.lang=accentLang();
-  speechSynthesis.speak(u);
+  if(!('speechSynthesis' in window)){ alert("Tarayıcın sesli okumayı desteklemiyor. Chrome, Edge veya Safari dene."); return; }
+  const synth=window.speechSynthesis;
+  synth.cancel(); try{ synth.resume(); }catch(e){}
+  const id=++_ttsId;
+  _ttsQ=_ttsChunks(text); _ttsKeep=[];
+  const next=()=>{
+    if(id!==_ttsId) return;
+    const c=_ttsQ.shift(); if(!c) return;
+    const u=new SpeechSynthesisUtterance(c);
+    const vs=synth.getVoices(); if(!VOICE||!vs.length||!vs.includes(VOICE)) pickVoice();
+    if(VOICE) u.voice=VOICE;
+    u.rate=rate; u.lang=(VOICE&&VOICE.lang)||accentLang();
+    u.onend=next;
+    u.onerror=e=>{ if(e&&(e.error==="canceled"||e.error==="interrupted")) return; next(); };
+    _ttsKeep.push(u); if(_ttsKeep.length>4) _ttsKeep.shift();
+    synth.speak(u);
+  };
+  setTimeout(next,120);
 };
+(function(){ const sc=speechSynthesis&&speechSynthesis.cancel&&speechSynthesis.cancel.bind(speechSynthesis);
+  if(sc) speechSynthesis.cancel=function(){ _ttsId++; _ttsQ=[]; return sc(); }; })();
 
 /* ============================================================
    AI HAFIZA MOTORU — sistemin öğrenci hakkında bildiği her şeyi
